@@ -302,13 +302,37 @@ def ensure_and_enforce_web_access():
 
     # Dashboard suele ser el landing por defecto: si no lo tiene, redirigir
     # en silencio al primer menú permitido (evita el aviso engañoso).
+    target = first_allowed_endpoint(session)
+    # Evita bucle: perfil con menús de Planillas que no mapean a rutas de Asistencia.
+    if not target or target == ep:
+        flash(
+            'Su perfil no tiene opciones de Asistencia asignadas. '
+            'Pida a un administrador que actualice Perfiles de acceso.',
+            'warning',
+        )
+        if ep != 'login':
+            logout_user()
+            session.clear()
+            return redirect(url_for('login'))
+        return redirect(url_for('login'))
+    target_menu = resolve_menu_for_request(target, '')
+    if target_menu and not session_can_menu(session, target_menu):
+        flash(
+            'Su perfil no tiene opciones de Asistencia asignadas. '
+            'Pida a un administrador que actualice Perfiles de acceso.',
+            'warning',
+        )
+        logout_user()
+        session.clear()
+        return redirect(url_for('login'))
     if menu_code != 'dashboard':
         flash('No tiene permiso para acceder a esa opción.', 'warning')
-    target = first_allowed_endpoint(session)
     try:
         return redirect(url_for(target))
     except Exception:
-        return redirect(url_for('dashboard'))
+        logout_user()
+        session.clear()
+        return redirect(url_for('login'))
 
 
 def _as_date(value):
@@ -400,13 +424,26 @@ def _redirect_after_login():
     """Lleva al primer menú permitido (evita flash si no tiene Dashboard)."""
     from web_access import first_allowed_endpoint
     target = first_allowed_endpoint(session)
+    if not target:
+        flash(
+            'Su perfil no tiene opciones de Asistencia asignadas. '
+            'Pida a un administrador que actualice Perfiles de acceso.',
+            'warning',
+        )
+        logout_user()
+        session.clear()
+        return redirect(url_for('login'))
     try:
         return redirect(url_for(target))
     except Exception:
-        return redirect(url_for('dashboard'))
+        flash('No se pudo abrir el menú inicial de su perfil.', 'error')
+        logout_user()
+        session.clear()
+        return redirect(url_for('login'))
 
 
 @app.route('/')
+@app.route('/login', methods=['GET'])
 def login():
     if current_user.is_authenticated:
         return _redirect_after_login()

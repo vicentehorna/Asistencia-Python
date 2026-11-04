@@ -218,7 +218,7 @@ def apply_access_to_session(session_obj, state: dict) -> None:
     session_obj['web_access_unrestricted'] = bool(state.get('unrestricted'))
     session_obj['web_admin'] = bool(state.get('web_admin'))
     session_obj['web_profilecode'] = state.get('profilecode')
-    session_obj['web_menus'] = list(state.get('menus') or [])
+    session_obj['web_menus'] = normalize_web_menus(state.get('menus') or [])
 
 
 def session_can_menu(session_obj, menu_code: str) -> bool:
@@ -253,8 +253,30 @@ def resolve_menu_for_request(endpoint: Optional[str], path: str) -> Optional[str
     return best
 
 
+# Códigos de menú de Planillas que equivalen a opciones de Asistencia (hm_quimica compartida).
+PLANILLAS_MENU_ALIASES = {
+    'reporte_saldo_vacaciones': 'saldo_vacaciones',
+    'reporte_vacaciones_detalle': 'detalle_vacaciones',
+}
+
+
+def normalize_web_menus(menus) -> list:
+    """Expande aliases Planillas → Asistencia para no dejar al usuario sin entrada."""
+    out: list[str] = []
+    seen = set()
+    for raw in menus or []:
+        code = str(raw or '').strip()
+        if not code:
+            continue
+        for item in (code, PLANILLAS_MENU_ALIASES.get(code)):
+            if item and item not in seen:
+                seen.add(item)
+                out.append(item)
+    return out
+
+
 def first_allowed_endpoint(session_obj) -> str:
-    """Primera pantalla permitida para redirect."""
+    """Primera pantalla permitida para redirect. Vacío si no hay ninguna usable."""
     if session_can_menu(session_obj, 'dashboard'):
         return 'dashboard'
     preferred = [
@@ -280,8 +302,9 @@ def first_allowed_endpoint(session_obj) -> str:
     for code, ep in preferred:
         if session_can_menu(session_obj, code):
             return ep
-    menus = session_obj.get('web_menus') or []
+    menus = set(session_obj.get('web_menus') or [])
     for ep, code in ENDPOINT_MENU_MAP.items():
         if code in menus:
             return ep
-    return 'dashboard'
+    # Sin menú de Asistencia usable: no devolver dashboard (provoca bucle 302).
+    return ''

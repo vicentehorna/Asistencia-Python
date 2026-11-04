@@ -118,7 +118,7 @@ WHERE m.Status = 'A'
         WHERE x.ProfileCode = 'SIMPLE' AND x.MenuCode = m.MenuCode
   );
 
-/* APROBADOR / JEFEAREA: bandejas de papeletas, compensaciones, teletrabajo y ficha */
+/* APROBADOR / JEFEAREA: bandejas + portal mínimo para operar */
 INSERT INTO dbo.WEB_AccessProfileMenu (ProfileCode, MenuCode)
 SELECT p.ProfileCode, m.MenuCode
 FROM dbo.WEB_AccessProfile p
@@ -127,14 +127,32 @@ WHERE p.Status = 'A'
   AND p.ProfileCode IN ('APROBADOR', 'JEFEAREA')
   AND m.Status = 'A'
   AND m.MenuCode IN (
-      'aprobar_papeletas', 'solicitud_papeletas',
+      'aprobar_vacaciones', 'aprobar_papeletas', 'solicitud_papeletas',
       'aprobar_compensaciones', 'banco_horas',
       'aprobar_teletrabajo', 'teletrabajo',
-      'aprobar_ficha_datos', 'ficha_datos'
+      'aprobar_ficha_datos', 'ficha_datos',
+      'solicitud_vacaciones', 'detalle_vacaciones', 'saldo_vacaciones'
   )
   AND NOT EXISTS (
         SELECT 1 FROM dbo.WEB_AccessProfileMenu x
         WHERE x.ProfileCode = p.ProfileCode AND x.MenuCode = m.MenuCode
+  );
+
+/* AUXILIAR: menús operativos de Asistencia (evita quedar solo con códigos de Planillas) */
+INSERT INTO dbo.WEB_AccessProfileMenu (ProfileCode, MenuCode)
+SELECT 'AUXILIAR', m.MenuCode
+FROM dbo.WEB_MenuOption m
+WHERE m.Status = 'A'
+  AND EXISTS (SELECT 1 FROM dbo.WEB_AccessProfile WHERE ProfileCode = 'AUXILIAR' AND Status = 'A')
+  AND m.MenuCode IN (
+      'dashboard', 'gestion_marcas', 'justificaciones', 'asignacion_horarios',
+      'procesar_asistencia', 'reporte_resumen', 'reporte_consolidado',
+      'solicitud_vacaciones', 'detalle_vacaciones', 'saldo_vacaciones',
+      'solicitud_papeletas', 'banco_horas'
+  )
+  AND NOT EXISTS (
+        SELECT 1 FROM dbo.WEB_AccessProfileMenu x
+        WHERE x.ProfileCode = 'AUXILIAR' AND x.MenuCode = m.MenuCode
   );
 
 /* Asignar ADMIN a adminquimica si existe y no tiene perfil */
