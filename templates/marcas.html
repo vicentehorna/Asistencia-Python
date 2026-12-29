@@ -261,13 +261,18 @@ let lastMarcasRowsRaw = [];
 let lastMarcasFilters = null;
 const MARCAS_STORAGE_KEY = 'asistencia.gestion_marcas.state.v1';
 
+function fechaLocalIsoMarcas(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 document.addEventListener('DOMContentLoaded', async function () {
     const hoy = new Date();
     const primerDia = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+    const ultimoDia = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0);
     const fi = document.getElementById('fechaInicio');
     const ff = document.getElementById('fechaFin');
-    if (fi && !fi.value) fi.value = primerDia.toISOString().split('T')[0];
-    if (ff && !ff.value) ff.value = hoy.toISOString().split('T')[0];
+    if (fi) fi.value = fechaLocalIsoMarcas(primerDia);
+    if (ff) ff.value = fechaLocalIsoMarcas(ultimoDia);
 
     const ciaEl = document.getElementById('cia');
     if (ciaEl && ciaEl.value) {
@@ -337,7 +342,7 @@ function optionExists(selectEl, value) {
 
 function saveMarcasState(state) {
     try {
-        localStorage.setItem(MARCAS_STORAGE_KEY, JSON.stringify(state || {}));
+        localStorage.setItem(MARCAS_STORAGE_KEY, JSON.stringify(Object.assign({}, state, { savedOn: fechaLocalIsoMarcas(new Date()) })));
     } catch (e) {
         console.warn('No se pudo guardar estado de Gestión de Marcas.', e);
     }
@@ -348,7 +353,12 @@ function loadMarcasState() {
         const raw = localStorage.getItem(MARCAS_STORAGE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed : null;
+        if (!parsed || typeof parsed !== 'object') return null;
+        // El rango consultado se conserva solo durante el mismo día; luego vuelve al mes actual.
+        if (parsed.savedOn !== fechaLocalIsoMarcas(new Date())) {
+            return { filters: { cia: parsed.filters && parsed.filters.cia } };
+        }
+        return parsed;
     } catch (e) {
         return null;
     }

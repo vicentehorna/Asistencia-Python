@@ -188,7 +188,7 @@
 
     function saveState(state) {
         try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state || {}));
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.assign({}, state, { savedOn: formatLocalDate(new Date()) })));
         } catch (e) {
             console.warn('No se pudo persistir Procesar Asistencia.', e);
         }
@@ -199,7 +199,12 @@
             const raw = window.localStorage.getItem(STORAGE_KEY);
             if (!raw) return null;
             const parsed = JSON.parse(raw);
-            return parsed && typeof parsed === 'object' ? parsed : null;
+            if (!parsed || typeof parsed !== 'object') return null;
+            // El rango consultado se conserva solo durante el mismo día; luego vuelve al mes actual.
+            if (parsed.savedOn !== formatLocalDate(new Date())) {
+                return { filters: { cia: parsed.filters && parsed.filters.cia } };
+            }
+            return parsed;
         } catch (e) {
             return null;
         }
@@ -241,11 +246,16 @@
         saveProcState();
     }
 
+    function formatLocalDate(d) {
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
     function setDefaultDates() {
         const hoy = new Date();
         const firstDay = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-        inpIni.value = firstDay.toISOString().slice(0, 10);
-        inpFin.value = hoy.toISOString().slice(0, 10);
+        const lastDay = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0);
+        inpIni.value = formatLocalDate(firstDay);
+        inpFin.value = formatLocalDate(lastDay);
     }
 
     function resetProgress() {
