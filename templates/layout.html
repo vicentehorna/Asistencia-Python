@@ -450,6 +450,8 @@
                 </li>
                 {% endif %}
 
+                {# hm_atilio no usa las secciones Portal Trabajador y Aprobaciones #}
+                {% if (sql_database or '')|trim|lower != 'hm_atilio' %}
                 <li class="py-0">
                     <p class="sidebar-section-title px-3 mt-4 mb-0 text-uppercase fw-bold opacity-50">Portal Trabajador</p>
                 </li>
@@ -549,6 +551,7 @@
                         <i class="bi bi-person-check"></i><span class="sidebar-link-text">Aprobar Ficha de Datos</span>
                     </a>
                 </li>
+                {% endif %}
                 {% endif %}
 
                 <li class="py-0">
