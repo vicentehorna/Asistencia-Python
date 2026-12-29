@@ -22,6 +22,7 @@ ENDPOINT_MENU_MAP = {
     'asignacion_horarios': 'asignacion_horarios',
     'procesar_asistencia': 'procesar_asistencia',
     'reporte_resumen': 'reporte_resumen',
+    'api_reporte_resumen_motivos': 'reporte_resumen',
     'reporte_consolidado': 'reporte_consolidado',
     'acceso_marcador': 'acceso_marcador',
     'consulta_asistencia_page': 'consulta_asistencia',

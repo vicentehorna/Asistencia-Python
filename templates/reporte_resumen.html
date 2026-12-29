@@ -69,7 +69,7 @@
 <div class="card shadow-sm border-0 mb-4">
     <div class="card-body pt-3">
         <form id="frmResumenAsistencia" class="row g-3">
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label for="cboCompania" class="form-label small fw-bold text-muted">Compañía</label>
                 <select id="cboCompania" class="form-select form-select-sm" required>
                     <option value="">Seleccione...</option>
@@ -83,10 +83,16 @@
                 <label for="txtFechaFin" class="form-label small fw-bold text-muted">Fecha Fin</label>
                 <input type="date" id="txtFechaFin" class="form-control form-control-sm" required>
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label for="cboTrabajador" class="form-label small fw-bold text-muted">Trabajador</label>
                 <select id="cboTrabajador" class="form-select form-select-sm" disabled>
                     <option value="0">Todos</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label for="cboMotivo" class="form-label small fw-bold text-muted">Motivo</label>
+                <select id="cboMotivo" class="form-select form-select-sm">
+                    <option value="">Todos</option>
                 </select>
             </div>
 
@@ -142,6 +148,7 @@
 document.addEventListener('DOMContentLoaded', async function () {
     const cboCompania = document.getElementById('cboCompania');
     const cboTrabajador = document.getElementById('cboTrabajador');
+    const cboMotivo = document.getElementById('cboMotivo');
     const txtFechaIni = document.getElementById('txtFechaIni');
     const txtFechaFin = document.getElementById('txtFechaFin');
     const frm = document.getElementById('frmResumenAsistencia');
@@ -203,6 +210,62 @@ document.addEventListener('DOMContentLoaded', async function () {
         return `${m[1].padStart(2, '0')}:${m[2]}`;
     };
     const esFalta = (v) => normalizeValue(v).toLowerCase() === 'si';
+    const motivoDe = (row) => normalizeValue(row.motivo != null ? row.motivo : row.Motivo);
+    const filtrarPorMotivo = (data) => {
+        const motivo = (cboMotivo.value || '').trim();
+        if (!motivo) return data;
+        return data.filter((row) => motivoDe(row) === motivo);
+    };
+    let lastResumenRows = null;
+
+    function mostrarResultado(data) {
+        const filtradas = filtrarPorMotivo(data);
+        if (!filtradas.length) {
+            tbody.innerHTML = '';
+            cardResultado.classList.add('d-none');
+            setRowCount(0);
+            lastResumenAsistenciaExport = null;
+            btnExportExcel.disabled = true;
+            alert('No se encontraron registros para los filtros seleccionados.');
+            return;
+        }
+        renderRows(filtradas);
+        setRowCount(filtradas.length);
+        cardResultado.classList.remove('d-none');
+        lastResumenAsistenciaExport = {
+            data: filtradas,
+            meta: {
+                compania: selectedText(cboCompania),
+                trabajador: selectedText(cboTrabajador) || 'Todos',
+                motivo: selectedText(cboMotivo) || 'Todos',
+                fechaini: txtFechaIni.value,
+                fechafin: txtFechaFin.value
+            }
+        };
+        btnExportExcel.disabled = false;
+    }
+
+    async function poblarMotivos(cia) {
+        const actual = (cboMotivo.value || '').trim();
+        cboMotivo.innerHTML = '<option value="">Todos</option>';
+        if (!cia) return;
+        try {
+            const res = await fetch('/api/reportes/resumen-motivos?cia=' + encodeURIComponent(cia));
+            const data = await res.json();
+            (Array.isArray(data) ? data : []).forEach((motivo) => {
+                const texto = normalizeValue(motivo);
+                if (!texto) return;
+                const opt = document.createElement('option');
+                opt.value = texto;
+                opt.textContent = texto;
+                cboMotivo.appendChild(opt);
+            });
+            if (actual && optionExists(cboMotivo, actual)) cboMotivo.value = actual;
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
     const pickTardanza = (row) => {
         const directo = normalizeValue(row.tardanza != null ? row.tardanza : row.Tardanza);
         if (directo) return directo;
@@ -313,9 +376,9 @@ document.addEventListener('DOMContentLoaded', async function () {
         const metaRow = ws.addRow([
             'Compañía', meta.compania || '',
             'Trabajador', meta.trabajador || '',
+            'Motivo', meta.motivo || 'Todos',
             'F. Inicio', meta.fechaini || '',
-            'F. Fin', meta.fechafin || '',
-            '', ''
+            'F. Fin', meta.fechafin || ''
         ]);
         metaRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
             if (colNumber <= 8) {
@@ -398,12 +461,14 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     setDefaultDates();
     await poblarSelect('/api/selectores/companias', cboCompania, false);
+    if (cboCompania.value.trim()) await poblarMotivos(cboCompania.value.trim());
 
     const saved = loadState();
     if (saved && saved.filters) {
         if (saved.filters.cia && optionExists(cboCompania, saved.filters.cia)) {
             cboCompania.value = String(saved.filters.cia);
             await poblarSelect(`/api/selectores/trabajadores?cia=${encodeURIComponent(cboCompania.value)}`, cboTrabajador, true);
+            await poblarMotivos(cboCompania.value.trim());
             if (saved.filters.person && optionExists(cboTrabajador, saved.filters.person)) {
                 cboTrabajador.value = String(saved.filters.person);
             } else {
@@ -412,6 +477,9 @@ document.addEventListener('DOMContentLoaded', async function () {
         }
         if (saved.filters.fechaini) txtFechaIni.value = String(saved.filters.fechaini);
         if (saved.filters.fechafin) txtFechaFin.value = String(saved.filters.fechafin);
+        if (saved.filters.motivo && optionExists(cboMotivo, saved.filters.motivo)) {
+            cboMotivo.value = String(saved.filters.motivo);
+        }
         // No restaurar filas cacheadas: pueden estar desfasadas tras reprocesar (p. ej. nombre de horario).
         // El usuario debe pulsar Consultar para ver datos actuales del servidor.
     }
@@ -422,13 +490,22 @@ document.addEventListener('DOMContentLoaded', async function () {
         tbody.innerHTML = '';
         setRowCount(0);
         lastResumenAsistenciaExport = null;
+        lastResumenRows = null;
         btnExportExcel.disabled = true;
+        cboMotivo.value = '';
         if (!cia) {
             cboTrabajador.innerHTML = '<option value="0">Todos</option>';
             cboTrabajador.disabled = true;
+            cboMotivo.innerHTML = '<option value="">Todos</option>';
             return;
         }
         await poblarSelect(`/api/selectores/trabajadores?cia=${encodeURIComponent(cia)}`, cboTrabajador, true);
+        await poblarMotivos(cia);
+    });
+
+    cboMotivo.addEventListener('change', function () {
+        if (!lastResumenRows) return;
+        mostrarResultado(lastResumenRows);
     });
 
     frm.addEventListener('submit', async function (e) {
@@ -476,6 +553,7 @@ document.addEventListener('DOMContentLoaded', async function () {
                 return;
             }
             if (data.length === 0) {
+                lastResumenRows = null;
                 tbody.innerHTML = '';
                 cardResultado.classList.add('d-none');
                 setRowCount(0);
@@ -485,23 +563,12 @@ document.addEventListener('DOMContentLoaded', async function () {
                 return;
             }
 
-            renderRows(data);
-            setRowCount(data.length);
-            cardResultado.classList.remove('d-none');
-            lastResumenAsistenciaExport = {
-                data,
-                meta: {
-                    compania: selectedText(cboCompania),
-                    trabajador: selectedText(cboTrabajador) || 'Todos',
-                    fechaini,
-                    fechafin
-                }
-            };
-            btnExportExcel.disabled = false;
+            lastResumenRows = data;
+            mostrarResultado(data);
             saveState({
-                filters: { cia, person, fechaini, fechafin },
+                filters: { cia, person, fechaini, fechafin, motivo: (cboMotivo.value || '').trim() },
                 data: data,
-                meta: lastResumenAsistenciaExport.meta
+                meta: lastResumenAsistenciaExport ? lastResumenAsistenciaExport.meta : null
             });
         } catch (err) {
             console.error(err);

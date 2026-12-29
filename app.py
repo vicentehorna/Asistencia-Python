@@ -4295,6 +4295,69 @@ def api_periodos_asig():
 # ==========================================
 
 
+_MOTIVOS_RESUMEN_ASISTENCIA = (
+    'Descanso Maternidad',
+    'Descanso Médico',
+    'Feriado',
+    'Incapacidad Temp.',
+    'Invalidez Temporal',
+    'Lic. Paternidad',
+    'Licencia cargo civ.',
+    'Licencia con goce',
+    'Licencia sin goce',
+    'Licencia sindical',
+    'Vacaciones',
+)
+
+
+@app.route('/api/reportes/resumen-motivos')
+@login_required
+def api_reporte_resumen_motivos():
+    """Motivos posibles del Resumen de Asistencia para la compañía."""
+    cia = (request.args.get('cia') or '').strip()
+    if not cia or cia not in _companias_permitidas_ids():
+        return jsonify([])
+
+    motivos = set(_MOTIVOS_RESUMEN_ASISTENCIA)
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT DISTINCT LTRIM(RTRIM(motivo))
+            FROM ResumenAsistencia
+            WHERE Company = ?
+              AND NULLIF(LTRIM(RTRIM(motivo)), '') IS NOT NULL
+            """,
+            (cia,),
+        )
+        for row in cursor.fetchall():
+            texto = str(row[0] or '').strip()
+            if texto:
+                motivos.add(texto)
+        cursor.execute(
+            """
+            SELECT DISTINCT LEFT(LTRIM(RTRIM(Descripcion)), 20)
+            FROM CA_TipoJustificacion
+            WHERE NULLIF(LTRIM(RTRIM(Descripcion)), '') IS NOT NULL
+            """
+        )
+        for row in cursor.fetchall():
+            texto = str(row[0] or '').strip()
+            if texto:
+                motivos.add(texto)
+    except Exception:
+        logging.exception("api_reporte_resumen_motivos")
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    return jsonify(sorted(motivos, key=lambda s: s.lower()))
+
+
 @app.route('/api/reportes/resumen-asistencia', methods=['POST'])
 @login_required
 def api_reporte_resumen_asistencia():
