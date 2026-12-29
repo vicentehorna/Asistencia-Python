@@ -146,6 +146,29 @@ def resolve_client_database(username):
                 pass
 
 
+def _db_connection_target(database):
+    """
+    (servidor, usuario, clave) para una base de datos.
+
+    Por defecto usa SQL_SERVER / SQL_USER / SQL_PASSWORD.
+    Una base puede vivir en otra instancia definiendo SQL_SERVER_<BD>
+    (ej. SQL_SERVER_HM_ATILIO=IP,1435). SQL_USER_<BD> y SQL_PASSWORD_<BD>
+    son opcionales. Si la instancia propia falla no se recurre a la general.
+    """
+    server = os.getenv('SQL_SERVER')
+    username = os.getenv('SQL_USER')
+    password = os.getenv('SQL_PASSWORD')
+
+    suffix = re.sub(r'[^A-Z0-9_]', '_', (database or '').strip().upper())
+    if suffix:
+        own_server = (os.getenv(f'SQL_SERVER_{suffix}') or '').strip()
+        if own_server:
+            server = own_server
+            username = os.getenv(f'SQL_USER_{suffix}') or username
+            password = os.getenv(f'SQL_PASSWORD_{suffix}') or password
+    return server, username, password
+
+
 class DatabaseConfig:
     """Configuración de conexión a SQL Server"""
     
@@ -157,12 +180,10 @@ class DatabaseConfig:
         # username = 'sa'
         # password = 'HMplanillas2020'
 
-        server = os.getenv('SQL_SERVER')
         database = (database or '').strip()
         if not database and not _use_db_router():
             database = (os.getenv('SQL_DATABASE') or '').strip()
-        username = os.getenv('SQL_USER')
-        password = os.getenv('SQL_PASSWORD')
+        server, username, password = _db_connection_target(database)
 
 
         print(f"DEBUG: Intentando conectar a SERVER: {server} | DB: {database}")
