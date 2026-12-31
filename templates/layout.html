@@ -449,6 +449,22 @@
                     </a>
                 </li>
                 {% endif %}
+                {% if (sql_database or '')|trim|lower == 'hm_atilio' %}
+                {% if can_menu('reporte_detalle_vacaciones') %}
+                <li class="{{ 'active' if request.endpoint == 'reporte_detalle_vacaciones_page' else '' }}">
+                    <a href="{{ url_for('reporte_detalle_vacaciones_page') }}" title="Detalle de Vacaciones">
+                        <i class="bi bi-calendar-range"></i><span class="sidebar-link-text">Detalle de Vacaciones</span>
+                    </a>
+                </li>
+                {% endif %}
+                {% if can_menu('reporte_detalle_descansos') %}
+                <li class="{{ 'active' if request.endpoint == 'reporte_descansos_medicos_detalle_page' else '' }}">
+                    <a href="{{ url_for('reporte_descansos_medicos_detalle_page') }}" title="Detalle de Descansos">
+                        <i class="bi bi-heart-pulse"></i><span class="sidebar-link-text">Detalle de Descansos</span>
+                    </a>
+                </li>
+                {% endif %}
+                {% endif %}
 
                 {# hm_atilio no usa las secciones Portal Trabajador y Aprobaciones #}
                 {% if (sql_database or '')|trim|lower != 'hm_atilio' %}

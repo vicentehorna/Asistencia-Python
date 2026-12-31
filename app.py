@@ -10,7 +10,7 @@ from decimal import Decimal
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
-from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, send_file
+from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, send_file, abort
 from flask_login import LoginManager, login_user, login_required, logout_user, current_user
 from dotenv import load_dotenv
 
@@ -372,6 +372,13 @@ def _report_column_name(name):
     if isinstance(name, str) and not name.strip():
         return 'periodo_fmt'
     return name
+
+
+def _es_bd_hm_atilio():
+    try:
+        return (get_active_database() or '').strip().lower() == 'hm_atilio'
+    except Exception:
+        return False
 
 
 def _normalize_pr_period(period_raw):
@@ -1624,6 +1631,197 @@ def reporte_vacaciones_detalle_post():
         return jsonify({"headers": headers_es, "data": resultado})
     except Exception as e:
         logging.exception("reporte_vacaciones_detalle_post")
+        return jsonify({"error": str(e)}), 500
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+@app.route('/reporte-detalle-vacaciones')
+@login_required
+def reporte_detalle_vacaciones_page():
+    if not _es_bd_hm_atilio():
+        abort(404)
+    return render_template('reporte_detalle_vacaciones.html')
+
+
+@app.route('/reporte_detalle_vacaciones', methods=['POST'])
+@login_required
+def reporte_detalle_vacaciones_post():
+    """sp_pr_r019_vacationdetail_web @cia, @payrolltype, @period, @person, @incluir_pagados."""
+    if not _es_bd_hm_atilio():
+        abort(404)
+    body = request.get_json(silent=True) or {}
+    cia = str(body.get('cia') or '').strip()
+    payroll_type = str(body.get('payroll_type') or body.get('payrolltype') or '').strip()
+    period_raw = body.get('period')
+    ps = str(period_raw).strip() if period_raw is not None else ''
+    if ps == '' or ps == '0':
+        period = '0'
+    else:
+        period = _normalize_pr_period(period_raw)
+    person = str(body.get('person') or '0').strip() or '0'
+    incluir_raw = body.get('incluir_pagados')
+    if incluir_raw is True or str(incluir_raw or '').strip().upper() in ('Y', '1', 'TRUE', 'S', 'SI', 'SÍ'):
+        incluir_pagados = 'Y'
+    else:
+        incluir_pagados = 'N'
+
+    if not cia:
+        return jsonify({"error": "Seleccione una compañía."}), 400
+    if not payroll_type:
+        return jsonify({"error": "Debe indicar tipo de planilla."}), 400
+
+    headers_es = [
+        'Periodo',
+        'Código',
+        'Nombre',
+        'Fecha inicio',
+        'Fecha fin',
+        'Días',
+        'Año control',
+        'Cargo',
+        'Origen',
+    ]
+    keys_datos = ['person', 'name', 'datebegin', 'dateend', 'days', 'controlyear', 'cargo', 'origen']
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "EXEC sp_pr_r019_vacationdetail_web "
+            "@cia=?, @payrolltype=?, @period=?, @person=?, @incluir_pagados=?",
+            (cia, payroll_type, period, person, incluir_pagados),
+        )
+        rows = _dicts_first_nonempty_resultset(cursor)
+        resultado = []
+        for r in rows:
+            fila = [_fmt_periodo_yyyy_mm(r.get('prperiod'))]
+            for key in keys_datos:
+                val = r.get(key)
+                if key == 'days' and val is not None:
+                    try:
+                        fila.append(int(round(float(val))))
+                    except Exception:
+                        fila.append(_jsonable_value(val))
+                elif key == 'origen':
+                    fila.append(_jsonable_value(val) or 'Utilización')
+                else:
+                    fila.append(_jsonable_value(val))
+            resultado.append(fila)
+        return jsonify({"headers": headers_es, "data": resultado})
+    except Exception as e:
+        logging.exception("reporte_detalle_vacaciones_post")
+        return jsonify({"error": str(e)}), 500
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+@app.route('/reporte-descansos-medicos-detalle')
+@login_required
+def reporte_descansos_medicos_detalle_page():
+    if not _es_bd_hm_atilio():
+        abort(404)
+    return render_template('reporte_descansos_detalle.html')
+
+
+@app.route('/reporte_descansos_medicos_detalle', methods=['POST'])
+@login_required
+def reporte_descansos_medicos_detalle_post():
+    """sp_pr_reportesdescansos_medicos_web: rango de periodos + cesados + activos."""
+    if not _es_bd_hm_atilio():
+        abort(404)
+    body = request.get_json(silent=True) or {}
+    cia = str(body.get('cia') or '').strip()
+    payroll_type = str(body.get('payroll_type') or body.get('payrolltype') or '').strip()
+
+    period_desde_raw = body.get('period_desde') or body.get('periodo_desde') or body.get('period')
+    period_hasta_raw = body.get('period_hasta') or body.get('periodo_hasta') or period_desde_raw
+    period_desde = _normalize_pr_period(period_desde_raw)
+    period_hasta = _normalize_pr_period(period_hasta_raw)
+
+    person = str(body.get('person') or '0').strip() or '0'
+    mrt_raw = body.get('medicalresttype')
+    mrs = str(mrt_raw).strip() if mrt_raw is not None else ''
+    medicalresttype = '0' if mrs == '' or mrs == '0' else mrs
+
+    cesados = str(body.get('cesados') or 'T').strip().upper()[:1] or 'T'
+    if cesados not in ('T', 'Y', 'N'):
+        cesados = 'T'
+    activos = str(body.get('activos') or 'T').strip().upper()[:1] or 'T'
+    if activos not in ('T', 'Y', 'N'):
+        activos = 'T'
+
+    if not cia:
+        return jsonify({"error": "Seleccione una compañía."}), 400
+    if not payroll_type:
+        return jsonify({"error": "Debe indicar tipo de planilla."}), 400
+    if not period_desde or not period_hasta:
+        return jsonify({"error": "Seleccione periodo inicial y periodo final."}), 400
+
+    p_desde = str(period_desde)[:6]
+    p_hasta = str(period_hasta)[:6]
+    if len(p_desde) < 6 or len(p_hasta) < 6:
+        return jsonify({"error": "Periodos inválidos."}), 400
+    if p_hasta < p_desde:
+        return jsonify({"error": "El periodo final no puede ser menor al periodo inicial."}), 400
+
+    headers_es = [
+        'Periodo',
+        'Código',
+        'Nombre',
+        'Fecha inicio',
+        'Fecha fin',
+        'Días',
+        'Tipo de descanso',
+        'CITT',
+    ]
+    keys_datos = ['person', 'name', 'datebegin', 'dateend', 'days', 'description', 'citt']
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "EXEC sp_pr_reportesdescansos_medicos_web "
+            "@cia=?, @payrolltype=?, @period_desde=?, @period_hasta=?, "
+            "@person=?, @medicalresttype=?, @cesados=?, @activos=?",
+            (
+                cia,
+                payroll_type,
+                period_desde,
+                period_hasta,
+                person,
+                medicalresttype,
+                cesados,
+                activos,
+            ),
+        )
+        rows = _dicts_first_nonempty_resultset(cursor)
+        resultado = []
+        for r in rows:
+            fila = [_fmt_periodo_yyyy_mm(r.get('prperiod'))]
+            for key in keys_datos:
+                val = r.get(key)
+                if key == 'days' and val is not None:
+                    try:
+                        fila.append(int(round(float(val))))
+                    except Exception:
+                        fila.append(_jsonable_value(val))
+                else:
+                    fila.append(_jsonable_value(val))
+            resultado.append(fila)
+        return jsonify({"headers": headers_es, "data": resultado})
+    except Exception as e:
+        logging.exception("reporte_descansos_medicos_detalle_post")
         return jsonify({"error": str(e)}), 500
     finally:
         if conn:
@@ -4245,13 +4443,50 @@ def api_trabajadores():
                 pass
 
 
+@app.route('/api/selectores/tipos-descanso-medico')
+@login_required
+def api_tipos_descanso_medico():
+    """sp_pr_selectortipos_dm_web @cia → MedicalRestType, Description."""
+    cia = request.args.get('cia')
+    if not cia:
+        return jsonify([])
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("EXEC sp_pr_selectortipos_dm_web @cia=?", (cia,))
+        col_names = [str(c[0]).strip() for c in (cursor.description or [])]
+        rows = cursor.fetchall()
+        data = []
+        for row in rows:
+            rd = _row_dict_from_columns(col_names, row)
+            data.append(
+                {
+                    "id": rd.get("medicalresttype"),
+                    "text": rd.get("description"),
+                    "pdt": rd.get("pdt"),
+                }
+            )
+        return jsonify(data)
+    except Exception:
+        logging.exception("api_tipos_descanso_medico")
+        return jsonify([])
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 @app.route('/api/selectores/periodos-asig')
 @login_required
 def api_periodos_asig():
-    """sp_pr_selectorperiodos_asig_web @cia → PRPERIOD (id), description (text)."""
+    """sp_pr_selectorperiodos_asig_web @cia [, @payrolltype] → PRPERIOD (id), description (text)."""
     ensure_user_session()
     lock = _portal_effective_company_lock()
     cia = request.args.get('cia')
+    payrolltype = str(request.args.get('payrolltype') or '').strip()
     if lock and (not cia or str(cia).strip() != lock):
         return jsonify([])
     if not cia:
@@ -4260,10 +4495,16 @@ def api_periodos_asig():
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
-        cursor.execute(
-            "EXEC sp_pr_selectorperiodos_asig_web @cia=?",
-            (cia,),
-        )
+        if payrolltype:
+            cursor.execute(
+                "EXEC sp_pr_selectorperiodos_asig_web @cia=?, @payrolltype=?",
+                (cia, payrolltype),
+            )
+        else:
+            cursor.execute(
+                "EXEC sp_pr_selectorperiodos_asig_web @cia=?",
+                (cia,),
+            )
         desc = cursor.description
         rows = cursor.fetchall()
         if not rows or not desc:
